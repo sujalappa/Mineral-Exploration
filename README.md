@@ -87,6 +87,16 @@ python generate_quartz_map.py
 
 ---
 
+## 🧭 Boundary Auto-Detection (KML/KMZ)
+
+The pipeline dynamically extracts targeting boundaries from your GIS vector data:
+* **No Manual Coordinates Editing:** You do not need to copy-paste latitude/longitude coordinates into the code.
+* **Auto-Discovery:** At runtime, the script scans your project root directory and `data/` subdirectory for any `.kml` or `.kmz` files (excluding output target files).
+* **Automatic Crop:** It parses the XML data, extracts the boundary coordinates, and immediately masks/crops your raw hyperspectral TIFF image to the target boundary during the load phase.
+* **Fallback:** If no KML/KMZ files are detected, the pipeline automatically falls back to the default Sawti Maam Area 1 coordinates.
+
+---
+
 ## 📂 Output Folder Structure
 
 All pipeline runs write outputs to **`outputs_specific_area_1/`**:
