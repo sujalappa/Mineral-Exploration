@@ -7,7 +7,8 @@ from tqdm import tqdm
 from config import (
     HYPERION_FOLDER,
     TIFF_PATTERN,
-    EXPECTED_BANDS
+    EXPECTED_BANDS,
+    POLYGON_COORDS
 )
 
 
@@ -73,14 +74,7 @@ def load_hyperion_cube():
     print("\nApplying target KML polygon mask (Sawti Maam area 1)...")
     from matplotlib.path import Path
     
-    polygon_coords = [
-        (79.5240698099894, 20.46697492417402),
-        (79.54671854977106, 20.46688577347012),
-        (79.5441689041966, 20.49016193909931),
-        (79.51759544777228, 20.48991880268277),
-        (79.5240698099894, 20.46697492417402)
-    ]
-    poly_path = Path(polygon_coords)
+    poly_path = Path(POLYGON_COORDS)
     
     # Get active non-zero pixels
     initial_mask = band1 > 0

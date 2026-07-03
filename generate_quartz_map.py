@@ -13,7 +13,8 @@ from config import (
     OUTPUT_FOLDER, 
     CSV_FOLDER, 
     HYPERION_FOLDER,
-    TIFF_PATTERN
+    TIFF_PATTERN,
+    POLYGON_COORDS
 )
 
 PIXEL_LOC_FILE = os.path.join(CSV_FOLDER, "pixel_locations.csv")
@@ -65,14 +66,7 @@ def main():
     print("\nFiltering pixels by target KML polygon boundary (Sawti Maam area 1)...")
     from matplotlib.path import Path
     
-    polygon_coords = [
-        (79.5240698099894, 20.46697492417402),
-        (79.54671854977106, 20.46688577347012),
-        (79.5441689041966, 20.49016193909931),
-        (79.51759544777228, 20.48991880268277),
-        (79.5240698099894, 20.46697492417402)
-    ]
-    poly_path = Path(polygon_coords)
+    poly_path = Path(POLYGON_COORDS)
     
     # Vectorized conversion of all pixels to WGS84
     print("Converting all pixels to UTM coordinates...")

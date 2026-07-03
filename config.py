@@ -71,8 +71,64 @@ TIFF_PATTERN = "*_B*_L1GST.TIF"
 EXPECTED_BANDS = 242
 
 # ==========================================================
-# DEBUG
+# AUTO-DETECT KML/KMZ BOUNDARY POLYGON
 # ==========================================================
+
+def load_polygon_from_kml_or_kmz():
+    import glob
+    import zipfile
+    import re
+    
+    # Search paths: Project Root, Project Root/data, and Hyperion Folder
+    search_dirs = [PROJECT_ROOT, PROJECT_ROOT / "data", HYPERION_FOLDER]
+    
+    for directory in search_dirs:
+        if not os.path.exists(directory):
+            continue
+        # Find .kmz or .kml files
+        files = glob.glob(os.path.join(directory, "*.kmz")) + glob.glob(os.path.join(directory, "*.kml"))
+        # Exclude our output targets
+        files = [f for f in files if "interactive" not in f and "quartz" not in f and "clustering" not in f]
+        
+        if files:
+            target_file = files[0]
+            xml_content = None
+            try:
+                if target_file.endswith(".kmz"):
+                    with zipfile.ZipFile(target_file, 'r') as zip_ref:
+                        for name in zip_ref.namelist():
+                            if name.endswith(".kml"):
+                                xml_content = zip_ref.read(name).decode("utf-8")
+                                break
+                else:
+                    with open(target_file, "r", encoding="utf-8", errors="ignore") as f:
+                        xml_content = f.read()
+                        
+                if xml_content:
+                    coords_match = re.search(r"<coordinates>(.*?)</coordinates>", xml_content, re.DOTALL)
+                    if coords_match:
+                        coords_str = coords_match.group(1).strip()
+                        points = []
+                        for chunk in coords_str.split():
+                            parts = chunk.split(",")
+                            if len(parts) >= 2:
+                                points.append((float(parts[0]), float(parts[1])))
+                        if len(points) >= 3:
+                            print(f"\n[AUTO-DETECT] Loaded boundary polygon from: {os.path.basename(target_file)} ({len(points)} coordinates)")
+                            return points
+            except Exception as e:
+                print(f"Error reading KML/KMZ: {e}")
+                
+    # Fallback default coordinates (Sawti Maam Area 1)
+    return [
+        (79.5240698099894, 20.46697492417402),
+        (79.54671854977106, 20.46688577347012),
+        (79.5441689041966, 20.49016193909931),
+        (79.51759544777228, 20.48991880268277),
+        (79.5240698099894, 20.46697492417402)
+    ]
+
+POLYGON_COORDS = load_polygon_from_kml_or_kmz()
 
 if __name__ == "__main__":
 
