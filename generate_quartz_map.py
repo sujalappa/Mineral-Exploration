@@ -23,6 +23,28 @@ MINERAL_INDICES_FILE = os.path.join(CSV_FOLDER, "mineral_indices.csv")
 KML_OUT_PATH = os.path.join(OUTPUT_FOLDER, "quartz_ridges_targets.kml")
 KMZ_OUT_PATH = os.path.join(OUTPUT_FOLDER, "quartz_ridges_targets.kmz")
 
+def decimal_to_dms(deg, is_lat):
+    direction = ""
+    if is_lat:
+        direction = "N" if deg >= 0 else "S"
+    else:
+        direction = "E" if deg >= 0 else "W"
+    
+    deg = abs(deg)
+    d = int(deg)
+    m_float = (deg - d) * 60
+    m = int(m_float)
+    s = round((m_float - m) * 60, 2)
+    
+    if s >= 60.0:
+        s = 0.0
+        m += 1
+    if m >= 60:
+        m = 0
+        d += 1
+        
+    return f"{d}°{m}'{s:.2f}\"{direction}"
+
 def extract_band_number(filename):
     match = re.search(r"_B(\d{3})_", filename)
     return int(match.group(1)) if match else None
@@ -91,19 +113,27 @@ def main():
         print("WARNING: No pixels fell inside the polygon boundaries! Exiting.")
         return
         
-    # 3. Detect core pixels for quartz mapping WITHIN the polygon
+    # 3. Detect core pixels for quartz mapping WITHIN the polygon (Dynamic via Auto-Labeler)
+    from auto_labeler import auto_label_clusters, get_core_cluster_ids, print_classification
+    
+    cluster_labels = auto_label_clusters()
+    print_classification(cluster_labels)
+    
     print("\nDetecting target alteration pixels within the polygon...")
     
-    c1_polygon_pixels = polygon_df[polygon_df["Cluster"] == 1]
-    c0_polygon_pixels = polygon_df[polygon_df["Cluster"] == 0]
+    # Get cluster IDs sorted by prospectivity tier (best first)
+    priority_cluster_ids = get_core_cluster_ids(cluster_labels)
     
-    if len(c1_polygon_pixels) > 0:
-        print(f"Using Cluster 1 (Advanced Argillic Core) within the polygon: {len(c1_polygon_pixels)} pixels.")
-        core_pixels = c1_polygon_pixels
-    elif len(c0_polygon_pixels) > 0:
-        print(f"Cluster 1 not found inside polygon. Using Cluster 0 (Phyllic Halo) within the polygon: {len(c0_polygon_pixels)} pixels.")
-        core_pixels = c0_polygon_pixels
-    else:
+    core_pixels = None
+    for cid in priority_cluster_ids:
+        cid_pixels = polygon_df[polygon_df["Cluster"] == cid]
+        if len(cid_pixels) > 0:
+            label = cluster_labels[cid]["label"]
+            print(f"Using Cluster {cid} ({label}) within the polygon: {len(cid_pixels)} pixels.")
+            core_pixels = cid_pixels
+            break
+    
+    if core_pixels is None:
         print("No alteration clusters found inside polygon. Using all polygon pixels.")
         core_pixels = polygon_df
         
@@ -133,10 +163,10 @@ def main():
     print(f"Selected the Top {len(targets_df)} highest probability quartz targets inside the polygon.")
     
     # 3. Create KML content
-    kml_header = """<?xml version="1.0" encoding="UTF-8"?>
+    kml_header = f"""<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2">
   <Document>
-    <name>Top 10 Silicified Quartz Ridges (Filtered)</name>
+    <name>Top {len(targets_df)} Silicified Quartz Ridges (Filtered)</name>
     <open>1</open>
     <Style id="quartz_style">
       <IconStyle>
@@ -209,9 +239,33 @@ def main():
         os.remove(KML_OUT_PATH)
         
     print(f"\nSaved Quartz Ridges KMZ: {KMZ_OUT_PATH}")
+    
+    # Save quartz targets to CSV
+    csv_out_path = os.path.join(OUTPUT_FOLDER, "top_10_quartz_targets.csv")
+    export_df = targets_df.copy()
+    export_df = export_df.reset_index(drop=True)
+    export_df.index = export_df.index + 1
+    export_df.index.name = "Quartz Target Rank"
+    
+    # Calculate DMS format coordinates
+    export_df["Latitude (DMS)"] = export_df["Lat"].apply(lambda x: decimal_to_dms(x, is_lat=True))
+    export_df["Longitude (DMS)"] = export_df["Lon"].apply(lambda x: decimal_to_dms(x, is_lat=False))
+    export_df = export_df.rename(columns={"Lat": "Latitude (Decimal)", "Lon": "Longitude (Decimal)"})
+    
+    columns_to_save = [
+        "Gossan", "Cluster", "Probability", 
+        "Latitude (DMS)", "Longitude (DMS)", "Latitude (Decimal)", "Longitude (Decimal)",
+        "Clay Minerals", "Sericite", "Ferric Oxides",
+        "Alunite/Kaolinite/Pyrophyllite", "NDVI"
+    ]
+    columns_to_save = [c for c in columns_to_save if c in export_df.columns]
+    export_df = export_df[columns_to_save]
+    
+    export_df.to_csv(csv_out_path)
+    print(f"Saved Top {len(targets_df)} Quartz Targets CSV to: {csv_out_path}")
     print("=" * 70)
     print("SUCCESS: Load 'quartz_ridges_targets.kmz' into Google Earth.")
-    print("This layer will display WHITE pins representing the Top 10 silicified quartz cores.")
+    print(f"This layer will display WHITE pins representing the Top {len(targets_df)} silicified quartz cores.")
     print("=" * 70)
 
 if __name__ == "__main__":

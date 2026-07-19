@@ -69,34 +69,44 @@ def load_hyperion_cube():
         crs = src.crs
 
     # ------------------------------------------------------
-    # VALID PIXEL MASK (Cropped to Polygon Boundary)
+    # VALID PIXEL MASK (Cropped to Polygon Boundary or Full Scene)
     # ------------------------------------------------------
-    print("\nApplying target KML polygon mask (Sawti Maam area 1)...")
-    from matplotlib.path import Path
-    
-    poly_path = Path(POLYGON_COORDS)
+    import os
+    use_full_scene = os.environ.get("USE_FULL_SCENE", "False").lower() in ("true", "1", "yes")
     
     # Get active non-zero pixels
     initial_mask = band1 > 0
-    all_rows, all_cols = np.where(initial_mask)
     
-    # Vectorized conversion to UTM coords
-    xs, ys = rasterio.transform.xy(transform, all_rows, all_cols)
-    
-    # Vectorized conversion to WGS84 GPS coords
-    lons, lats = rasterio.warp.transform(crs, 'EPSG:4326', xs, ys)
-    
-    # Filter points inside the polygon
-    points = np.column_stack((lons, lats))
-    inside_mask = poly_path.contains_points(points)
-    
-    # Create final mask
-    mask = np.zeros_like(band1, dtype=bool)
-    mask[all_rows[inside_mask], all_cols[inside_mask]] = True
-    
-    rows, cols = np.where(mask)
-    n_valid = len(rows)
-    print(f"Valid Pixels inside Polygon: {n_valid:,}")
+    if use_full_scene:
+        print("\n[FULL-SCENE MODE] Bypassing polygon mask to process entire Hyperion scene...")
+        mask = initial_mask
+        rows, cols = np.where(mask)
+        n_valid = len(rows)
+        print(f"Valid Pixels in Full Scene: {n_valid:,}")
+    else:
+        print("\nApplying target KML polygon mask (Sawti Maam area 1)...")
+        from matplotlib.path import Path
+        
+        poly_path = Path(POLYGON_COORDS)
+        all_rows, all_cols = np.where(initial_mask)
+        
+        # Vectorized conversion to UTM coords
+        xs, ys = rasterio.transform.xy(transform, all_rows, all_cols)
+        
+        # Vectorized conversion to WGS84 GPS coords
+        lons, lats = rasterio.warp.transform(crs, 'EPSG:4326', xs, ys)
+        
+        # Filter points inside the polygon
+        points = np.column_stack((lons, lats))
+        inside_mask = poly_path.contains_points(points)
+        
+        # Create final mask
+        mask = np.zeros_like(band1, dtype=bool)
+        mask[all_rows[inside_mask], all_cols[inside_mask]] = True
+        
+        rows, cols = np.where(mask)
+        n_valid = len(rows)
+        print(f"Valid Pixels inside Polygon: {n_valid:,}")
 
     # ------------------------------------------------------
     # Allocate Radiance Matrix

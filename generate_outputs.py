@@ -159,18 +159,22 @@ def main():
     height = meta["height"]
     width = meta["width"]
     
-    # 3. Calculate Copper Prospectivity Score
-    # - Cluster 1 (Advanced Argillic Core / Gossan) -> High Prospectivity: Base 9.5 scaled by HDBSCAN probability
-    # - Cluster 0 (Phyllic Alteration Halo) -> Medium-High Prospectivity: Base 7.5 scaled by HDBSCAN probability
-    # - Cluster -1 (Background / Unaltered Cover) -> Low Prospectivity: Base 1.0
+    # 3. Calculate Copper Prospectivity Score (Dynamic via Auto-Labeler)
+    from auto_labeler import auto_label_clusters, print_classification
+    
+    cluster_labels = auto_label_clusters()
+    print_classification(cluster_labels)
+    
     print("\nCalculating Copper Prospectivity Scores...")
     prospectivity_scores = np.ones(len(clusters), dtype=np.float32) # Default background = 1.0
     
     for idx, c in enumerate(clusters):
-        if c == 1:
-            prospectivity_scores[idx] = 9.5 * probs[idx]
-        elif c == 0:
-            prospectivity_scores[idx] = 7.5 * probs[idx]
+        if c in cluster_labels:
+            info = cluster_labels[c]
+            # Scale base score by HDBSCAN probability
+            prospectivity_scores[idx] = info["base_score"] * probs[idx]
+        elif c == -1:
+            prospectivity_scores[idx] = 1.0
             
     # 4. Reconstruct 2D arrays
     print(f"\nReconstructing {height} x {width} grids...")

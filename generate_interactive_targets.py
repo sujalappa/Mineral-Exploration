@@ -23,6 +23,28 @@ MINERAL_INDICES_FILE = os.path.join(CSV_FOLDER, "mineral_indices.csv")
 KML_OUT_PATH = os.path.join(OUTPUT_FOLDER, "interactive_high_priority_targets.kml")
 KMZ_OUT_PATH = os.path.join(OUTPUT_FOLDER, "interactive_high_priority_targets.kmz")
 
+def decimal_to_dms(deg, is_lat):
+    direction = ""
+    if is_lat:
+        direction = "N" if deg >= 0 else "S"
+    else:
+        direction = "E" if deg >= 0 else "W"
+    
+    deg = abs(deg)
+    d = int(deg)
+    m_float = (deg - d) * 60
+    m = int(m_float)
+    s = round((m_float - m) * 60, 2)
+    
+    if s >= 60.0:
+        s = 0.0
+        m += 1
+    if m >= 60:
+        m = 0
+        d += 1
+        
+    return f"{d}°{m}'{s:.2f}\"{direction}"
+
 def extract_band_number(filename):
     match = re.search(r"_B(\d{3})_", filename)
     return int(match.group(1)) if match else None
@@ -56,62 +78,50 @@ def main():
     # Get spatial transform
     transform, crs = get_spatial_metadata()
     
-    # 2. Compute Geochemically Graded Prospectivity Score
-    print("\nCalculating continuous Geochemical Intensity Scores (GIS)...")
+    # 2. Compute Geochemically Graded Prospectivity Score (Dynamic via Auto-Labeler)
+    from auto_labeler import auto_label_clusters, print_classification
     
-    # Extract values
-    sericite = minerals_df["Sericite"].values
-    clay = minerals_df["Clay Minerals"].values
-    gossan = minerals_df["Gossan"].values
-    chlorite = minerals_df["Carbonate/Chlorite/Epidote"].values
-    epidote = minerals_df["Epidote/Chlorite/Amphibole"].values
-    ndvi = minerals_df["NDVI"].values
+    cluster_labels = auto_label_clusters()
+    print_classification(cluster_labels)
+    
+    print("\nCalculating continuous Geochemical Intensity Scores (GIS)...")
     
     clusters = cluster_df["Cluster"].values
     probs = cluster_df["Probability"].values
     
-    # Calculate raw geochemical intensity for each zone
-    # For Cluster 1 (Advanced Argillic Core): We want high Alunite/Kaolinite + Alteration + 5*Gossan
-    alunite = minerals_df["Alunite/Kaolinite/Pyrophyllite"].values
-    alteration = minerals_df["Alteration"].values
-    gossan = minerals_df["Gossan"].values
-    c1_gis = alunite + alteration + (5.0 * gossan)
-    
-    # For Cluster 0 (Phyllic Halo): We want high Sericite + 2*Clay + 5*Gossan
-    sericite = minerals_df["Sericite"].values
-    clay = minerals_df["Clay Minerals"].values
-    c0_gis = sericite + (2.0 * clay) + (5.0 * gossan)
-    c0_mask = clusters == 0
-    c1_mask = clusters == 1
-    
-    if np.any(c0_mask):
-        c0_min = np.min(c0_gis[c0_mask])
-        c0_max = np.max(c0_gis[c0_mask])
-    else:
-        c0_min, c0_max = 0.0, 1.0
-        
-    c0_max = c0_max if c0_max > c0_min else c0_min + 1.0
-        
-    if np.any(c1_mask):
-        c1_min = np.min(c1_gis[c1_mask])
-        c1_max = np.max(c1_gis[c1_mask])
-    else:
-        c1_min, c1_max = 0.0, 1.0
-        
-    c1_max = c1_max if c1_max > c1_min else c1_min + 1.0
     # Initialize scores
-    scores = np.ones(len(clusters), dtype=np.float32) # Default background = 1.0
+    scores = np.ones(len(clusters), dtype=np.float32)  # Default background = 1.0
     
-    # Compute graded scores
+    # Pre-compute grading values and normalization ranges for each labeled cluster
+    cluster_grading = {}
+    for cid, info in cluster_labels.items():
+        # Sum the grading indices for this cluster type
+        grading_vals = np.zeros(len(clusters), dtype=np.float32)
+        for idx_name in info["grading_indices"]:
+            if idx_name in minerals_df.columns:
+                grading_vals += minerals_df[idx_name].values
+        
+        # Compute min/max for normalization across ALL pixels
+        g_min = np.min(grading_vals)
+        g_max = np.max(grading_vals)
+        g_max = g_max if g_max > g_min else g_min + 1e-12
+        
+        cluster_grading[cid] = {
+            "vals": grading_vals,
+            "min": g_min,
+            "max": g_max,
+            "base": info["base_score"],
+            "range": info["score_range"]
+        }
+    
+    # Compute graded scores dynamically
     for idx, c in enumerate(clusters):
-        if c == 1:
-            # Graded score between 5.0 and 10.0 based on actual mineral intensity in the core
-            norm_val = (c1_gis[idx] - c1_min) / (c1_max - c1_min + 1e-12)
-            scores[idx] = 5.0 + 5.0 * norm_val
-        elif c == 0:
-            # Graded score between 2.0 and 8.0 based on alteration intensity in the halo
-            norm_val = (c0_gis[idx] - c0_min) / (c0_max - c0_min + 1e-12)
-            scores[idx] = 2.0 + 6.0 * norm_val
+        if c in cluster_grading:
+            g = cluster_grading[c]
+            norm_val = (g["vals"][idx] - g["min"]) / (g["max"] - g["min"])
+            scores[idx] = g["base"] + g["range"] * norm_val
+        else:
+            scores[idx] = 1.0
             
     # Add scores and metadata to mineral dataframe
     minerals_df["Score"] = scores
@@ -126,8 +136,8 @@ def main():
     
     poly_path = Path(POLYGON_COORDS)
     
-    # Filter minerals_df to only include clusters 0 and 1
-    candidates_df = minerals_df[minerals_df["Cluster"].isin([0, 1])].copy()
+    # Filter minerals_df to include all valid alteration clusters (exclude noise -1)
+    candidates_df = minerals_df[minerals_df["Cluster"] != -1].copy()
     print(f"Candidates in clusters: {len(candidates_df):,}")
     
     if len(candidates_df) == 0:
@@ -247,6 +257,30 @@ def main():
         os.remove(KML_OUT_PATH)
         
     print(f"\nSaved Graded Top 10 KMZ: {KMZ_OUT_PATH}")
+    
+    # Save targets to CSV
+    csv_out_path = os.path.join(OUTPUT_FOLDER, "top_10_copper_targets.csv")
+    export_df = targets_df.copy()
+    export_df = export_df.reset_index(drop=True)
+    export_df.index = export_df.index + 1
+    export_df.index.name = "Target Rank"
+    
+    # Calculate DMS format coordinates
+    export_df["Latitude (DMS)"] = export_df["Lat"].apply(lambda x: decimal_to_dms(x, is_lat=True))
+    export_df["Longitude (DMS)"] = export_df["Lon"].apply(lambda x: decimal_to_dms(x, is_lat=False))
+    export_df = export_df.rename(columns={"Lat": "Latitude (Decimal)", "Lon": "Longitude (Decimal)"})
+    
+    columns_to_save = [
+        "Score", "Cluster", "Probability", 
+        "Latitude (DMS)", "Longitude (DMS)", "Latitude (Decimal)", "Longitude (Decimal)",
+        "Sericite", "Clay Minerals", "Gossan", "Ferric Oxides",
+        "Carbonate/Chlorite/Epidote", "Alunite/Kaolinite/Pyrophyllite", "NDVI"
+    ]
+    columns_to_save = [c for c in columns_to_save if c in export_df.columns]
+    export_df = export_df[columns_to_save]
+    
+    export_df.to_csv(csv_out_path)
+    print(f"Saved Top 10 Copper Targets CSV to: {csv_out_path}")
     print("=" * 70)
     print("SUCCESS: Load 'interactive_high_priority_targets.kmz' into Google Earth.")
     print("This layer will display the Top 10 most geochemically intense alteration targets.")

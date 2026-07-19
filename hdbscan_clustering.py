@@ -68,18 +68,33 @@ print("Shape :", X.shape)
 # MODEL (Direct HDBSCAN on all local points)
 # ==========================================================
 
-print(f"\nRunning direct, exact HDBSCAN on the entire {X.shape[0]:,} local pixels...")
+num_pixels = X.shape[0]
+if num_pixels < 500:
+    min_cluster_size = 10
+    min_samples = 2
+elif num_pixels < 2000:
+    min_cluster_size = 15
+    min_samples = 3
+elif num_pixels < 15000:
+    min_cluster_size = 30
+    min_samples = 5
+else:
+    min_cluster_size = 50
+    min_samples = 8
+    
+print(f"Dataset size: {num_pixels} pixels. Automatically selected: min_cluster_size={min_cluster_size}, min_samples={min_samples}")
+print(f"\nRunning direct, exact HDBSCAN...")
 
 if SKLEARN:
     model = HDBSCAN(
-        min_cluster_size=30,
-        min_samples=5,
+        min_cluster_size=min_cluster_size,
+        min_samples=min_samples,
         n_jobs=-1
     )
 else:
     model = HDBSCAN(
-        min_cluster_size=30,
-        min_samples=5,
+        min_cluster_size=min_cluster_size,
+        min_samples=min_samples,
         prediction_data=True,
         core_dist_n_jobs=-1
     )
