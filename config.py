@@ -25,7 +25,7 @@ INDEX_CSV = PROJECT_ROOT / "data" / "hyperion_indices.csv"
 # OUTPUT DIRECTORIES
 # ==========================================================
 
-OUTPUT_FOLDER = PROJECT_ROOT / "outputs_specific_area_1"
+OUTPUT_FOLDER = PROJECT_ROOT / "outputs_area1_validation"
 
 GEOTIFF_FOLDER = OUTPUT_FOLDER / "GeoTIFFs"
 
